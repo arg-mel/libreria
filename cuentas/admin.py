@@ -12,4 +12,10 @@ class UsuarioPersonalizadoAdmin(UserAdmin):
     add_form = FormularioCreacionUsuario
     form = FormularioCambioUsuario
     model = UsuarioPersonalizado
-    list_display = ["email", "username", "is_superuser"]
+    list_display = ["email", "username", "fecha_nacimiento", "is_superuser"]
+    fieldsets = UserAdmin.fieldsets + (
+        ("Información adicional", {"fields": ("fecha_nacimiento",)}),
+    )
+    add_fieldsets = UserAdmin.add_fieldsets + (
+        ("Información adicional", {"fields": ("fecha_nacimiento",)}),
+    )
