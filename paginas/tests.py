@@ -40,7 +40,7 @@ class PruebasPaginaInicio(SimpleTestCase):
 
     def test_favicon_y_css_de_acerca_de(self):
         self.assertContains(self.respuesta, 'rel="icon"')
-        self.assertContains(self.respuesta, "img/favicon.svg")
+        self.assertContains(self.respuesta, "img/favicon.png")
         self.assertNotContains(self.respuesta, "paginas/css/acerca_de.css")
 
 
