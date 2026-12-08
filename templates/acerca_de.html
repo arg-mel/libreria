@@ -1,0 +1,17 @@
+<!-- templates/acerca_de.html -->
+{% extends "_base.html" %}
+{% load static %}
+
+{% block titulo %}Acerca de{% endblock titulo %}
+
+{% block css %}
+  <link rel="stylesheet" href="{% static 'paginas/css/acerca_de.css' %}">
+{% endblock css %}
+
+{% block contenido %}
+  <section class="acerca-de">
+    <img src="{% static 'img/logo.svg' %}" alt="Logo de la librería" class="mb-3">
+    <h1>Acerca de</h1>
+    <p>Librería es un proyecto en Django para administrar y consultar libros.</p>
+  </section>
+{% endblock contenido %}

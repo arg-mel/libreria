@@ -1,0 +1,11 @@
+/* paginas/static/paginas/css/acerca_de.css — solo se carga en acerca_de.html */
+.acerca-de {
+  background-color: #fff;
+  border-left: 6px solid #7a3e12;
+  border-radius: 0.5rem;
+  padding: 2rem;
+}
+
+.acerca-de img {
+  width: 96px;
+}

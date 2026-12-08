@@ -1,5 +1,6 @@
 <!-- templates/registration/registro.html -->
 {% extends "_base.html" %}
+{% load crispy_forms_tags %}
 
 {% block titulo %}Registro{% endblock titulo %}
 
@@ -7,7 +8,7 @@
   <h1>Registro</h1>
   <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Registrarse</button>
+    {{ form|crispy }}
+    <button class="btn btn-success" type="submit">Registrarse</button>
   </form>
 {% endblock contenido %}

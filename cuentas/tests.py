@@ -52,6 +52,7 @@ class PruebasRegistro(TestCase):
         formulario = self.respuesta.context.get("form")
         self.assertIsInstance(formulario, FormularioCreacionUsuario)
         self.assertContains(self.respuesta, "csrfmiddlewaretoken")
+        self.assertContains(self.respuesta, "form-control")
         self.assertEqual(resolve("/cuentas/registro/").func.view_class, VistaRegistro)
 
     def test_registro_post_crea_usuario(self):
