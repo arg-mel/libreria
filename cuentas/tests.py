@@ -2,9 +2,6 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import resolve, reverse
 
-from .forms import FormularioCreacionUsuario
-from .views import VistaRegistro
-
 
 class PruebasUsuarioPersonalizado(TestCase):
     def test_crear_usuario(self):
@@ -37,41 +34,67 @@ class PruebasUsuarioPersonalizado(TestCase):
 
 class PruebasRegistro(TestCase):
     def setUp(self):
-        self.respuesta = self.client.get(reverse("registro"))
-
-    def test_url_registro(self):
-        self.assertEqual(self.respuesta.status_code, 200)
-        self.assertEqual(reverse("registro"), "/cuentas/registro/")
+        url = reverse("account_signup")
+        self.respuesta = self.client.get(url)
 
     def test_plantilla_registro(self):
-        self.assertTemplateUsed(self.respuesta, "registration/registro.html")
-        self.assertContains(self.respuesta, "<h1>Registro</h1>", html=True)
+        self.assertEqual(self.respuesta.status_code, 200)
+        self.assertTemplateUsed(self.respuesta, "account/signup.html")
+        self.assertTemplateUsed(self.respuesta, "_base.html")
+        self.assertContains(self.respuesta, "Registrarse")
         self.assertNotContains(self.respuesta, "Hola, ¿estás perdido?")
 
     def test_formulario_registro(self):
-        formulario = self.respuesta.context.get("form")
-        self.assertIsInstance(formulario, FormularioCreacionUsuario)
         self.assertContains(self.respuesta, "csrfmiddlewaretoken")
         self.assertContains(self.respuesta, "form-control")
-        self.assertEqual(resolve("/cuentas/registro/").func.view_class, VistaRegistro)
+        self.assertContains(self.respuesta, 'name="email"')
+        self.assertNotContains(self.respuesta, 'name="username"')
 
-    def test_registro_post_crea_usuario(self):
+    def test_url_registro(self):
+        vista = resolve("/cuentas/signup/")
+        self.assertEqual(vista.url_name, "account_signup")
+
+    def test_registro_crea_usuario(self):
         respuesta = self.client.post(
-            reverse("registro"),
+            reverse("account_signup"),
             {
                 "email": "lectora@ejemplo.mx",
-                "username": "lectora",
                 "password1": "Clave-segura-2026",
                 "password2": "Clave-segura-2026",
             },
         )
-        self.assertRedirects(respuesta, reverse("login"))
-        Usuario = get_user_model()
-        self.assertEqual(Usuario.objects.count(), 1)
-        self.assertEqual(Usuario.objects.get().username, "lectora")
+        self.assertRedirects(respuesta, reverse("inicio"))
+        usuario = get_user_model().objects.get(email="lectora@ejemplo.mx")
+        self.assertEqual(usuario.username, "lectora")
 
 
-class PruebasSesion(TestCase):
+class PruebasIngreso(TestCase):
+    def setUp(self):
+        get_user_model().objects.create_user(
+            username="ana",
+            email="ana@ejemplo.mx",
+            password="Clave-segura-2026",
+        )
+
+    def test_ingreso_con_email(self):
+        respuesta = self.client.post(
+            reverse("account_login"),
+            {"login": "ana@ejemplo.mx", "password": "Clave-segura-2026"},
+        )
+        self.assertRedirects(respuesta, reverse("inicio"))
+        respuesta = self.client.get(reverse("inicio"))
+        self.assertContains(respuesta, "ana@ejemplo.mx")
+
+    def test_ingreso_con_usuario_no_funciona(self):
+        respuesta = self.client.post(
+            reverse("account_login"),
+            {"login": "ana", "password": "Clave-segura-2026"},
+        )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(respuesta.wsgi_request.user.is_authenticated)
+
+
+class PruebasSalida(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.usuario = get_user_model().objects.create_user(
@@ -80,34 +103,25 @@ class PruebasSesion(TestCase):
             password="Clave-segura-2026",
         )
 
-    def test_plantilla_login(self):
-        respuesta = self.client.get(reverse("login"))
+    def setUp(self):
+        self.client.force_login(self.usuario)
+
+    def test_salida_por_post(self):
+        respuesta = self.client.post(reverse("account_logout"))
+        self.assertRedirects(respuesta, reverse("inicio"))
+        respuesta = self.client.get(reverse("inicio"))
+        self.assertFalse(respuesta.wsgi_request.user.is_authenticated)
+        self.assertNotContains(respuesta, "lector@ejemplo.mx")
+
+    def test_pagina_de_salida(self):
+        respuesta = self.client.get(reverse("account_logout"))
         self.assertEqual(respuesta.status_code, 200)
-        self.assertTemplateUsed(respuesta, "registration/login.html")
+        self.assertTemplateUsed(respuesta, "account/logout.html")
+        self.assertContains(respuesta, "Sí, cerrar sesión")
+        self.assertContains(respuesta, "Cancelar")
+        self.assertContains(respuesta, f'href="{reverse("inicio")}"')
 
-    def test_login_redirige_a_inicio(self):
-        respuesta = self.client.post(
-            reverse("login"),
-            {"username": "lector", "password": "Clave-segura-2026"},
-        )
-        self.assertRedirects(respuesta, reverse("inicio"))
-
-    def test_logout_por_get_no_permitido(self):
-        self.client.force_login(self.usuario)
-        respuesta = self.client.get(reverse("logout"))
-        self.assertEqual(respuesta.status_code, 405)
-
-    def test_logout_por_post_redirige_a_inicio(self):
-        self.client.force_login(self.usuario)
-        respuesta = self.client.post(reverse("logout"))
-        self.assertRedirects(respuesta, reverse("inicio"))
-
-    def test_saludo_con_sesion(self):
-        self.client.force_login(self.usuario)
+    def test_menu_con_cambiar_contrasena(self):
         respuesta = self.client.get(reverse("inicio"))
-        self.assertContains(respuesta, "Hola, lector@ejemplo.mx")
-
-    def test_sin_sesion_no_saluda(self):
-        respuesta = self.client.get(reverse("inicio"))
-        self.assertNotContains(respuesta, "Hola,")
-        self.assertContains(respuesta, "Iniciar sesión")
+        self.assertContains(respuesta, reverse("account_change_password"))
+        self.assertContains(respuesta, "Cambiar contraseña")
