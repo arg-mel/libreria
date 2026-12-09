@@ -67,6 +67,33 @@ Tiene registro e ingreso con correo (django-allauth) y con redes sociales.
 | `DATABASE_URL` | Conexión a PostgreSQL en formato URL. |
 | `POSTGRES_PASSWORD` | Contraseña con la que se crea la base la primera vez. Debe coincidir con la de `DATABASE_URL`. |
 | `<PROVEEDOR>_CLIENT_ID` / `<PROVEEDOR>_SECRET` | Llaves de Discord, GitHub, GitLab y Google. |
+| `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | Envío real de correos (OCI Email Delivery). Si se dejan vacías, los correos se muestran en la consola (`docker compose logs web`). |
+
+### Correos reales con OCI Email Delivery
+
+Para enviar correos de verdad agrega a `.env` (con tus datos de OCI):
+
+```
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.email.<region>.oci.oraclecloud.com
+EMAIL_PORT=465
+EMAIL_USE_SSL=True
+EMAIL_HOST_USER=<usuario SMTP de OCI>
+EMAIL_HOST_PASSWORD='<contraseña SMTP, entre comillas simples>'
+DEFAULT_FROM_EMAIL="Librería <remitente-aprobado@tu-dominio>"
+```
+
+Prueba el envío con:
+
+```bash
+docker compose exec web python manage.py sendtestemail tu-correo@ejemplo.com
+```
+
+### Confirmación de correo obligatoria
+
+Para entrar por `/cuentas/login/` el correo debe estar confirmado. El
+superusuario creado con `createsuperuser` no lo tiene: entra a `/admin/` →
+Direcciones de correo electrónico → Agregar, con su correo, Verificado y Principal.
 
 Cada vez que cambies `.env`, aplica los cambios con:
 

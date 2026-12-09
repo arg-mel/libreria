@@ -1,5 +1,11 @@
+import re
+
+from allauth.account.models import EmailAddress
 from allauth.socialaccount.models import SocialApp
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import resolve, reverse
 
@@ -35,6 +41,7 @@ class PruebasUsuarioPersonalizado(TestCase):
 
 class PruebasRegistro(TestCase):
     def setUp(self):
+        cache.clear()
         url = reverse("account_signup")
         self.respuesta = self.client.get(url)
 
@@ -64,17 +71,41 @@ class PruebasRegistro(TestCase):
                 "password2": "Clave-segura-2026",
             },
         )
-        self.assertRedirects(respuesta, reverse("inicio"))
+        self.assertRedirects(respuesta, reverse("account_email_verification_sent"))
+        self.assertFalse(respuesta.wsgi_request.user.is_authenticated)
         usuario = get_user_model().objects.get(email="lectora@ejemplo.mx")
         self.assertEqual(usuario.username, "lectora")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].subject, "[Librería] Confirma tu correo electrónico"
+        )
+        self.assertEqual(mail.outbox[0].from_email, settings.DEFAULT_FROM_EMAIL)
+
+    def test_correo_de_confirmacion_en_html(self):
+        self.client.post(
+            reverse("account_signup"),
+            {
+                "email": "lectora@ejemplo.mx",
+                "password1": "Clave-segura-2026",
+                "password2": "Clave-segura-2026",
+            },
+        )
+        html, tipo = mail.outbox[0].alternatives[0]
+        self.assertEqual(tipo, "text/html")
+        self.assertIn("Confirmar mi correo", html)
+        self.assertIn("Saludos,", mail.outbox[0].body)
 
 
 class PruebasIngreso(TestCase):
     def setUp(self):
-        get_user_model().objects.create_user(
+        cache.clear()
+        usuario = get_user_model().objects.create_user(
             username="ana",
             email="ana@ejemplo.mx",
             password="Clave-segura-2026",
+        )
+        EmailAddress.objects.create(
+            user=usuario, email=usuario.email, verified=True, primary=True
         )
 
     def test_ingreso_con_email(self):
@@ -92,6 +123,15 @@ class PruebasIngreso(TestCase):
             {"login": "ana", "password": "Clave-segura-2026"},
         )
         self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(respuesta.wsgi_request.user.is_authenticated)
+
+    def test_ingreso_sin_confirmar_no_entra(self):
+        EmailAddress.objects.update(verified=False)
+        respuesta = self.client.post(
+            reverse("account_login"),
+            {"login": "ana@ejemplo.mx", "password": "Clave-segura-2026"},
+        )
+        self.assertRedirects(respuesta, reverse("account_email_verification_sent"))
         self.assertFalse(respuesta.wsgi_request.user.is_authenticated)
 
 
@@ -184,3 +224,101 @@ class PruebasRedesSociales(TestCase):
         )
         self.assertIn("client_id=id-inventado", respuesta["Location"])
         self.assertIn("prompt=select_account", respuesta["Location"])
+
+
+class PruebasCorreo(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def enlace_del_correo(self):
+        return re.search(r"http://testserver(\S+)", mail.outbox[-1].body).group(1)
+
+    def crear_ana(self, password="Clave-vieja-2026"):
+        usuario = get_user_model().objects.create_user(
+            username="ana", email="ana@ejemplo.mx", password=password
+        )
+        EmailAddress.objects.create(
+            user=usuario, email=usuario.email, verified=True, primary=True
+        )
+        return usuario
+
+    def test_pagina_revisa_tu_correo(self):
+        respuesta = self.client.get(reverse("account_email_verification_sent"))
+        self.assertTemplateUsed(respuesta, "account/verification_sent.html")
+        self.assertContains(respuesta, "Revisa tu correo")
+
+    def test_confirmar_correo(self):
+        self.client.post(
+            reverse("account_signup"),
+            {
+                "email": "lectora@ejemplo.mx",
+                "password1": "Clave-segura-2026",
+                "password2": "Clave-segura-2026",
+            },
+        )
+        enlace = self.enlace_del_correo()
+        respuesta = self.client.get(enlace)
+        self.assertContains(respuesta, "¿Confirmas que")
+        respuesta = self.client.post(enlace)
+        self.assertRedirects(respuesta, reverse("inicio"))
+        self.assertTrue(respuesta.wsgi_request.user.is_authenticated)
+        self.assertTrue(EmailAddress.objects.get(email="lectora@ejemplo.mx").verified)
+
+    def test_confirmar_desde_otro_navegador_lleva_al_ingreso(self):
+        self.client.post(
+            reverse("account_signup"),
+            {
+                "email": "lectora@ejemplo.mx",
+                "password1": "Clave-segura-2026",
+                "password2": "Clave-segura-2026",
+            },
+        )
+        enlace = self.enlace_del_correo()
+        self.client.logout()  # otro navegador: sin la sesión del registro
+        respuesta = self.client.post(enlace)
+        self.assertRedirects(respuesta, reverse("account_login"))
+        self.assertTrue(EmailAddress.objects.get(email="lectora@ejemplo.mx").verified)
+
+    def test_enlace_invalido(self):
+        respuesta = self.client.get(reverse("account_confirm_email", args=["xyz"]))
+        self.assertContains(respuesta, "no es válido")
+
+    def test_reiniciar_contrasena(self):
+        usuario = self.crear_ana()
+        respuesta = self.client.post(
+            reverse("account_reset_password"), {"email": "ana@ejemplo.mx"}
+        )
+        self.assertRedirects(respuesta, reverse("account_reset_password_done"))
+        self.assertEqual(mail.outbox[0].subject, "[Librería] Restablece tu contraseña")
+        respuesta = self.client.get(self.enlace_del_correo(), follow=True)
+        formulario = respuesta.redirect_chain[-1][0]
+        respuesta = self.client.post(
+            formulario, {"password1": "Clave-nueva-2026", "password2": "Clave-nueva-2026"}
+        )
+        self.assertRedirects(respuesta, reverse("account_reset_password_from_key_done"))
+        usuario.refresh_from_db()
+        self.assertTrue(usuario.check_password("Clave-nueva-2026"))
+        self.assertEqual(
+            mail.outbox[-1].subject, "[Librería] Tu contraseña fue restablecida"
+        )
+
+    def test_correo_de_reinicio_en_html(self):
+        self.crear_ana()
+        self.client.post(reverse("account_reset_password"), {"email": "ana@ejemplo.mx"})
+        html, tipo = mail.outbox[0].alternatives[0]
+        self.assertEqual(tipo, "text/html")
+        self.assertIn("Elegir una contraseña nueva", html)
+
+    def test_pagina_reinicio_enviado_dice_revisa_tu_correo(self):
+        respuesta = self.client.get(reverse("account_reset_password_done"))
+        self.assertTemplateUsed(respuesta, "account/password_reset_done.html")
+        self.assertContains(respuesta, "Revisa tu correo")
+
+    def test_reinicio_con_correo_desconocido(self):
+        respuesta = self.client.post(
+            reverse("account_reset_password"), {"email": "nadie@ejemplo.mx"}
+        )
+        self.assertRedirects(respuesta, reverse("account_reset_password_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].subject, "[Librería] Cuenta desconocida")
+        self.assertEqual(mail.outbox[0].to, ["nadie@ejemplo.mx"])
