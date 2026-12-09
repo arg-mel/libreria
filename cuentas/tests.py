@@ -1,6 +1,6 @@
 from allauth.socialaccount.models import SocialApp
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import resolve, reverse
 
 
@@ -133,6 +133,7 @@ class PruebasSalida(TestCase):
         self.assertContains(respuesta, "Cuentas conectadas")
 
 
+@override_settings(SOCIALACCOUNT_PROVIDERS={})
 class PruebasRedesSociales(TestCase):
     proveedores = ["discord", "github", "gitlab", "google"]
 
@@ -167,13 +168,19 @@ class PruebasRedesSociales(TestCase):
         self.assertIn("client_id=id-de-prueba", respuesta["Location"])
         self.assertIn("github%2Flogin%2Fcallback", respuesta["Location"])
 
-    def test_google_pide_elegir_cuenta(self):
-        SocialApp.objects.create(
-            provider="google",
-            name="Google",
-            client_id="id-de-prueba",
-            secret="secreto-de-prueba",
-        )
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {
+                "APPS": [{"client_id": "id-inventado", "secret": "secreto-inventado"}],
+                "AUTH_PARAMS": {"prompt": "select_account"},
+            }
+        }
+    )
+    def test_google_con_llaves_del_entorno_pide_elegir_cuenta(self):
         respuesta = self.client.post(reverse("google_login"))
         self.assertEqual(respuesta.status_code, 302)
+        self.assertTrue(
+            respuesta["Location"].startswith("https://accounts.google.com/")
+        )
+        self.assertIn("client_id=id-inventado", respuesta["Location"])
         self.assertIn("prompt=select_account", respuesta["Location"])
