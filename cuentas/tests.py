@@ -193,6 +193,18 @@ class PruebasRedesSociales(TestCase):
         for nombre in ["Discord", "GitHub", "GitLab", "Google"]:
             self.assertContains(respuesta, f"Continuar con {nombre}")
 
+    def test_botones_con_icono_del_proveedor(self):
+        for proveedor in self.proveedores:
+            SocialApp.objects.create(
+                provider=proveedor,
+                name=proveedor,
+                client_id="id-de-prueba",
+                secret="secreto-de-prueba",
+            )
+        respuesta = self.client.get(reverse("account_login"))
+        for proveedor in self.proveedores:
+            self.assertContains(respuesta, f"/static/img/proveedores/{proveedor}.svg")
+
     def test_github_redirige_al_proveedor(self):
         SocialApp.objects.create(
             provider="github",
