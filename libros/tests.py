@@ -44,6 +44,12 @@ class PruebasLibros(TestCase):
         self.assertContains(respuesta, "Pedro Páramo")
         self.assertTemplateUsed(respuesta, "libros/lista_libros.html")
 
+    def test_lista_en_orden_alfabetico(self):
+        Libro.objects.create(titulo="Aura", autor="Carlos Fuentes", precio="159.00")
+        respuesta = self.client.get(reverse("lista_libros"))
+        titulos = [libro.titulo for libro in respuesta.context["libros"]]
+        self.assertEqual(titulos, ["Aura", "Pedro Páramo"])
+
     def test_lista_muestra_promedio(self):
         respuesta = self.client.get(reverse("lista_libros"))
         self.assertContains(respuesta, "★ 5.0")
@@ -438,3 +444,81 @@ class PruebasCrearGrupos(TestCase):
         call_command("crear_grupos", stdout=salida)
         self.assertEqual(Group.objects.count(), 2)
         self.assertIn("ya existía", salida.getvalue())
+
+
+class PruebasBusqueda(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        Libro.objects.create(titulo="Pedro Páramo", autor="Juan Rulfo", precio="189.00")
+        Libro.objects.create(titulo="Aura", autor="Carlos Fuentes", precio="159.00")
+        cls.url = reverse("busqueda")
+
+    def buscar(self, consulta, **otros):
+        return self.client.get(self.url, {"q": consulta, **otros})
+
+    def test_por_titulo_sin_acentos_ni_mayusculas(self):
+        respuesta = self.buscar("PARAMO")
+        self.assertContains(respuesta, "Pedro Páramo")
+        self.assertNotContains(respuesta, "Aura")
+
+    def test_por_autor(self):
+        respuesta = self.buscar("fuentes")
+        self.assertContains(respuesta, "Aura")
+        self.assertNotContains(respuesta, "Pedro Páramo")
+
+    def test_sin_resultados(self):
+        respuesta = self.buscar("Cervantes")
+        self.assertContains(respuesta, "No encontramos libros con «Cervantes»")
+
+    def test_consulta_vacia(self):
+        respuesta = self.buscar("   ")
+        self.assertContains(respuesta, "Escribe parte del título o del autor")
+        self.assertEqual(len(respuesta.context["libros"]), 0)
+
+    def test_la_consulta_se_escapa(self):
+        respuesta = self.buscar("<b>hola</b>")
+        self.assertContains(respuesta, "&lt;b&gt;hola&lt;/b&gt;")
+        self.assertNotContains(respuesta, "<b>hola</b>")
+
+    # Reto: precio máximo opcional
+    def test_precio_maximo(self):
+        respuesta = self.buscar("", max="170")
+        self.assertContains(respuesta, "Aura")
+        self.assertNotContains(respuesta, "Pedro Páramo")
+
+    def test_precio_maximo_con_consulta(self):
+        respuesta = self.buscar("r", max="170")
+        self.assertContains(respuesta, "Aura")
+        self.assertNotContains(respuesta, "Pedro Páramo")
+
+    def test_precio_maximo_invalido_se_ignora(self):
+        for valor in ["abc", "-5", "NaN", ""]:
+            respuesta = self.buscar("paramo", max=valor)
+            self.assertContains(respuesta, "Pedro Páramo")
+            self.assertIsNone(respuesta.context["maximo"])
+
+
+class PruebasPaginacionBusqueda(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        for numero in range(1, 13):
+            Libro.objects.create(
+                titulo=f"Novela {numero:02d}", autor="Autora", precio="100.00"
+            )
+        cls.url = reverse("busqueda")
+
+    def test_diez_por_pagina(self):
+        respuesta = self.client.get(self.url, {"q": "novela"})
+        self.assertEqual(len(respuesta.context["libros"]), 10)
+        self.assertTrue(respuesta.context["is_paginated"])
+
+    def test_enlaces_conservan_la_consulta(self):
+        respuesta = self.client.get(self.url, {"q": "novela", "max": "150"})
+        self.assertContains(respuesta, "?q=novela&amp;max=150&amp;page=2")
+
+    def test_segunda_pagina(self):
+        respuesta = self.client.get(self.url, {"q": "novela", "page": "2"})
+        self.assertContains(respuesta, "Novela 11")
+        self.assertContains(respuesta, "Novela 12")
+        self.assertNotContains(respuesta, "Novela 01")
+        self.assertContains(respuesta, "?q=novela&amp;page=1")
