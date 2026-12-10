@@ -217,3 +217,23 @@ class PruebasOrdenes(TestCase):
         respuesta = self.client.get(self.libro.get_absolute_url())
         self.assertNotContains(respuesta, "Ya lo compraste")
         self.assertContains(respuesta, self.url)
+
+
+class PruebasRendimientoOrdenes(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.lector = get_user_model().objects.create_user(
+            username="lector", email="lector@ejemplo.mx", password="Clave-segura-2026"
+        )
+        for n in range(3):
+            libro = Libro.objects.create(
+                titulo=f"Libro {n}", autor="Autora", precio="100.00"
+            )
+            Orden.objects.create(comprador=cls.lector, libro=libro, precio="100.00")
+
+    def test_mis_compras_con_consultas_fijas(self):
+        self.client.force_login(self.lector)
+        # sesión, usuario y órdenes con su libro (select_related)
+        with self.assertNumQueries(3):
+            respuesta = self.client.get(reverse("mis_ordenes"))
+        self.assertContains(respuesta, "Libro 2")

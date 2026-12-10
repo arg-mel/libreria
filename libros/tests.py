@@ -5,6 +5,7 @@ import tempfile
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
+from django.core.cache import cache
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
@@ -31,6 +32,10 @@ class PruebasLibros(TestCase):
             calificacion=5,
             comentario="Una obra maestra.",
         )
+
+    def setUp(self):
+        # La caché en memoria dura toda la corrida: cada prueba empieza sin la lista guardada.
+        cache.clear()
 
     def test_libro(self):
         self.assertEqual(str(self.libro), "Pedro Páramo")
@@ -99,6 +104,7 @@ class PruebasResenas(TestCase):
         self.client.post(self.url, self.datos)
         respuesta = self.client.post(self.url, self.datos)
         self.assertContains(respuesta, "Ya escribiste una reseña de este libro.")
+        self.assertContains(respuesta, "(1 reseña)")
         self.assertEqual(Resena.objects.count(), 1)
 
     def test_get_no_permitido(self):
@@ -203,6 +209,10 @@ class PruebasPortadas(TestCase):
     def tearDownClass(cls):
         super().tearDownClass()
         shutil.rmtree(MEDIA_DE_PRUEBA, ignore_errors=True)
+
+    def setUp(self):
+        # La caché en memoria dura toda la corrida: cada prueba empieza sin la lista guardada.
+        cache.clear()
 
     def test_sin_permiso_no_agrega_libros(self):
         self.client.force_login(self.lector)
@@ -522,3 +532,89 @@ class PruebasPaginacionBusqueda(TestCase):
         self.assertContains(respuesta, "Novela 12")
         self.assertNotContains(respuesta, "Novela 01")
         self.assertContains(respuesta, "?q=novela&amp;page=1")
+
+
+class PruebasRendimiento(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.libro = Libro.objects.create(
+            titulo="Pedro Páramo", autor="Juan Rulfo", precio="189.00"
+        )
+        for n in range(5):
+            lector = get_user_model().objects.create_user(
+                username=f"lector{n}",
+                email=f"lector{n}@ejemplo.mx",
+                password="Clave-segura-2026",
+            )
+            Resena.objects.create(
+                libro=cls.libro, autor=lector, calificacion=4, comentario="Muy bueno."
+            )
+
+    def setUp(self):
+        cache.clear()
+
+    def test_detalle_con_consultas_fijas(self):
+        with self.assertNumQueries(3):
+            respuesta = self.client.get(self.libro.get_absolute_url())
+        self.assertContains(respuesta, "lector4")
+
+    def test_lista_con_promedio_en_una_consulta(self):
+        with self.assertNumQueries(1):
+            respuesta = self.client.get(reverse("lista_libros"))
+        self.assertContains(respuesta, "★ 4.0")
+
+    def test_la_lista_sale_de_la_cache(self):
+        self.client.get(reverse("lista_libros"))
+        Libro.objects.create(titulo="Aura", autor="Carlos Fuentes", precio="159.00")
+        with self.assertNumQueries(0):
+            respuesta = self.client.get(reverse("lista_libros"))
+        self.assertNotContains(respuesta, "Aura")
+        cache.clear()
+        self.assertContains(self.client.get(reverse("lista_libros")), "Aura")
+
+    # Reto: estrellas en la búsqueda
+    def test_busqueda_con_estrellas_en_una_consulta(self):
+        # 1 consulta para los libros con su promedio (annotate) + 1 COUNT del
+        # paginador (reto de la Práctica 13). Sin annotate no habría estrellas;
+        # con un N+1 serían 3 o más.
+        with self.assertNumQueries(2):
+            respuesta = self.client.get(reverse("busqueda"), {"q": "paramo"})
+        self.assertContains(respuesta, "★ 4.0")
+
+
+class PruebasCacheDeLaLista(TestCase):
+    """Reto: un libro o una reseña nuevos aparecen sin esperar a que caduque."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.libro = Libro.objects.create(
+            titulo="Pedro Páramo", autor="Juan Rulfo", precio="189.00"
+        )
+        cls.empleada = get_user_model().objects.create_user(
+            username="empleada", email="empleada@ejemplo.mx", password="Clave-segura-2026"
+        )
+        cls.empleada.user_permissions.add(Permission.objects.get(codename="add_libro"))
+        cls.lector = get_user_model().objects.create_user(
+            username="lector", email="lector@ejemplo.mx", password="Clave-segura-2026"
+        )
+
+    def setUp(self):
+        cache.clear()
+        self.assertNotContains(self.client.get(reverse("lista_libros")), "Aura")
+
+    def test_libro_nuevo_aparece_de_inmediato(self):
+        self.client.force_login(self.empleada)
+        self.client.post(
+            reverse("nuevo_libro"),
+            {"titulo": "Aura", "autor": "Carlos Fuentes", "precio": "159.00"},
+        )
+        self.assertContains(self.client.get(reverse("lista_libros")), "Aura")
+
+    def test_resena_nueva_aparece_de_inmediato(self):
+        self.assertNotContains(self.client.get(reverse("lista_libros")), "★")
+        self.client.force_login(self.lector)
+        self.client.post(
+            reverse("nueva_resena", args=[self.libro.pk]),
+            {"calificacion": 5, "comentario": "Excelente."},
+        )
+        self.assertContains(self.client.get(reverse("lista_libros")), "★ 5.0")

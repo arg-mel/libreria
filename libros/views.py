@@ -6,7 +6,9 @@ from django.contrib.auth.mixins import (
     UserPassesTestMixin,
 )
 from django.contrib.messages.views import SuccessMessageMixin
-from django.db.models import Avg, Q
+from django.core.cache import cache
+from django.core.cache.utils import make_template_fragment_key
+from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import (
@@ -19,6 +21,20 @@ from django.views.generic import (
 
 from .forms import FormularioResena
 from .models import Libro, Resena
+
+
+def borrar_cache_lista():
+    """Borra el fragmento de la lista para que los cambios se vean de inmediato."""
+    cache.delete(make_template_fragment_key("lista_libros"))
+
+
+def datos_de_resenas(libro):
+    return {
+        "resenas": libro.resenas.select_related("autor"),
+        "estadisticas": libro.resenas.aggregate(
+            promedio=Avg("calificacion"), total=Count("id")
+        ),
+    }
 
 
 class VistaListaLibros(ListView):
@@ -88,6 +104,7 @@ class VistaDetalleLibro(DetailView):
             ).exists()
         )
         context["form"] = FormularioResena()
+        context.update(datos_de_resenas(self.object))
         return context
 
 
@@ -104,6 +121,7 @@ class VistaNuevaResena(LoginRequiredMixin, CreateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["libro"] = self.libro
+        context.update(datos_de_resenas(self.libro))
         return context
 
     def form_valid(self, form):
@@ -112,7 +130,9 @@ class VistaNuevaResena(LoginRequiredMixin, CreateView):
             return self.form_invalid(form)
         form.instance.libro = self.libro
         form.instance.autor = self.request.user
-        return super().form_valid(form)
+        respuesta = super().form_valid(form)
+        borrar_cache_lista()
+        return respuesta
 
 
 class VistaEditarResena(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
@@ -124,12 +144,22 @@ class VistaEditarResena(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
     def test_func(self):
         return self.get_object().autor == self.request.user
 
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        borrar_cache_lista()
+        return respuesta
+
 
 class VistaNuevoLibro(PermissionRequiredMixin, CreateView):
     model = Libro
     fields = ["titulo", "autor", "precio", "portada"]
     template_name = "libros/nuevo_libro.html"
     permission_required = "libros.add_libro"
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        borrar_cache_lista()
+        return respuesta
 
 
 class VistaEditarLibro(PermissionRequiredMixin, SuccessMessageMixin, UpdateView):
@@ -139,6 +169,11 @@ class VistaEditarLibro(PermissionRequiredMixin, SuccessMessageMixin, UpdateView)
     permission_required = "libros.change_libro"
     success_message = "Se guardaron los cambios del libro."
 
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        borrar_cache_lista()
+        return respuesta
+
 
 class VistaEliminarLibro(PermissionRequiredMixin, SuccessMessageMixin, DeleteView):
     model = Libro
@@ -146,6 +181,11 @@ class VistaEliminarLibro(PermissionRequiredMixin, SuccessMessageMixin, DeleteVie
     permission_required = "libros.delete_libro"
     success_url = reverse_lazy("lista_libros")
     success_message = "Se eliminó el libro."
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        borrar_cache_lista()
+        return respuesta
 
 
 class VistaEliminarResena(
@@ -160,6 +200,11 @@ class VistaEliminarResena(
         return self.get_object().autor == usuario or usuario.has_perm(
             "libros.moderar_resenas"
         )
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        borrar_cache_lista()
+        return respuesta
 
     def get_success_url(self):
         return self.object.libro.get_absolute_url()
