@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount.providers.google",
     # Apps locales
     "cuentas",
+    "libros",
     "paginas",
 ]
 
