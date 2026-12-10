@@ -7,8 +7,6 @@ from django.contrib.auth.mixins import (
 )
 from django.contrib import messages
 from django.contrib.messages.views import SuccessMessageMixin
-from django.core.cache import cache
-from django.core.cache.utils import make_template_fragment_key
 from django.db.models import Avg, Count, ProtectedError, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
@@ -22,11 +20,6 @@ from django.views.generic import (
 
 from .forms import FormularioResena
 from .models import Libro, Resena
-
-
-def borrar_cache_lista():
-    """Borra el fragmento de la lista para que los cambios se vean de inmediato."""
-    cache.delete(make_template_fragment_key("lista_libros"))
 
 
 def datos_de_resenas(libro):
@@ -141,9 +134,7 @@ class VistaNuevaResena(LoginRequiredMixin, CreateView):
             return self.form_invalid(form)
         form.instance.libro = self.libro
         form.instance.autor = self.request.user
-        respuesta = super().form_valid(form)
-        borrar_cache_lista()
-        return respuesta
+        return super().form_valid(form)
 
 
 class VistaEditarResena(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
@@ -155,22 +146,12 @@ class VistaEditarResena(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
     def test_func(self):
         return self.get_object().autor == self.request.user
 
-    def form_valid(self, form):
-        respuesta = super().form_valid(form)
-        borrar_cache_lista()
-        return respuesta
-
 
 class VistaNuevoLibro(PermissionRequiredMixin, CreateView):
     model = Libro
     fields = ["titulo", "autor", "precio", "portada"]
     template_name = "libros/nuevo_libro.html"
     permission_required = "libros.add_libro"
-
-    def form_valid(self, form):
-        respuesta = super().form_valid(form)
-        borrar_cache_lista()
-        return respuesta
 
 
 class VistaEditarLibro(PermissionRequiredMixin, SuccessMessageMixin, UpdateView):
@@ -179,11 +160,6 @@ class VistaEditarLibro(PermissionRequiredMixin, SuccessMessageMixin, UpdateView)
     template_name = "libros/editar_libro.html"
     permission_required = "libros.change_libro"
     success_message = "Se guardaron los cambios del libro."
-
-    def form_valid(self, form):
-        respuesta = super().form_valid(form)
-        borrar_cache_lista()
-        return respuesta
 
 
 class VistaEliminarLibro(PermissionRequiredMixin, SuccessMessageMixin, DeleteView):
@@ -203,7 +179,6 @@ class VistaEliminarLibro(PermissionRequiredMixin, SuccessMessageMixin, DeleteVie
                 "No se puede eliminar un libro que ya tiene órdenes de compra.",
             )
             return redirect(self.object)
-        borrar_cache_lista()
         return respuesta
 
 
@@ -219,11 +194,6 @@ class VistaEliminarResena(
         return self.get_object().autor == usuario or usuario.has_perm(
             "libros.moderar_resenas"
         )
-
-    def form_valid(self, form):
-        respuesta = super().form_valid(form)
-        borrar_cache_lista()
-        return respuesta
 
     def get_success_url(self):
         return self.object.libro.get_absolute_url()

@@ -566,7 +566,10 @@ class PruebasRendimiento(TestCase):
 
     def test_la_lista_sale_de_la_cache(self):
         self.client.get(reverse("lista_libros"))
-        Libro.objects.create(titulo="Aura", autor="Carlos Fuentes", precio="159.00")
+        # bulk_create no dispara las señales: simula un cambio que la caché no ve.
+        Libro.objects.bulk_create(
+            [Libro(titulo="Aura", autor="Carlos Fuentes", precio="159.00")]
+        )
         with self.assertNumQueries(0):
             respuesta = self.client.get(reverse("lista_libros"))
         self.assertNotContains(respuesta, "Aura")
@@ -619,6 +622,13 @@ class PruebasCacheDeLaLista(TestCase):
             {"calificacion": 5, "comentario": "Excelente."},
         )
         self.assertContains(self.client.get(reverse("lista_libros")), "★ 5.0")
+
+    def test_cambios_desde_el_admin_tambien_borran_la_cache(self):
+        # El admin no pasa por las vistas de la Librería: lo cubren las señales.
+        Libro.objects.create(titulo="Aura", autor="Carlos Fuentes", precio="159.00")
+        self.assertContains(self.client.get(reverse("lista_libros")), "Aura")
+        Libro.objects.filter(titulo="Aura").get().delete()
+        self.assertNotContains(self.client.get(reverse("lista_libros")), "Aura")
 
 
 class PruebasRevisionDeVistas(TestCase):
