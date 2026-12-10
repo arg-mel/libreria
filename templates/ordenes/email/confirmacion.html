@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="es">
+<body style="margin:0;padding:24px;background:#f7f4ef;font-family:Helvetica,Arial,sans-serif;color:#212529;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px;">
+    <h1 style="margin:0 0 16px;font-size:24px;color:#7a4a1e;">¡Gracias por tu compra!</h1>
+    <p>Hola:</p>
+    <p>Recibimos tu pago. Estos son los datos de tu compra:</p>
+    <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+      <tr><td style="padding:6px 0;color:#6c757d;">Libro</td><td style="padding:6px 0;"><strong>{{ orden.libro.titulo }}</strong>, de {{ orden.libro.autor }}</td></tr>
+      <tr><td style="padding:6px 0;color:#6c757d;">Precio</td><td style="padding:6px 0;">${{ orden.precio }} MXN</td></tr>
+      <tr><td style="padding:6px 0;color:#6c757d;">Fecha de pago</td><td style="padding:6px 0;">{{ orden.fecha_pago|date:"d/m/Y H:i" }}</td></tr>
+      <tr><td style="padding:6px 0;color:#6c757d;">Número de orden</td><td style="padding:6px 0;font-size:12px;">{{ orden.id }}</td></tr>
+    </table>
+    <p>Puedes ver todas tus compras en la sección <strong>Mis compras</strong> de la Librería.</p>
+    <p style="margin-top:24px;">Saludos,<br>El equipo de la Librería</p>
+  </div>
+</body>
+</html>

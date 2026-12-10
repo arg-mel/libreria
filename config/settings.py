@@ -31,7 +31,7 @@ SECRET_KEY = env.str("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool("DEBUG", default=False)
 
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "web"])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
 
@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     # Apps locales
     "cuentas",
     "libros",
+    "ordenes",
     "paginas",
 ]
 
@@ -202,3 +203,7 @@ CRISPY_TEMPLATE_PACK = "bootstrap5"
 
 # Mensajes con las clases de alerta de Bootstrap
 MESSAGE_TAGS = {messages.ERROR: "danger"}
+
+# Stripe (modo de prueba)
+STRIPE_SECRET_KEY = env.str("STRIPE_SECRET_KEY", default="")
+STRIPE_WEBHOOK_SECRET = env.str("STRIPE_WEBHOOK_SECRET", default="")

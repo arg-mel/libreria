@@ -1,0 +1,13 @@
+{% autoescape off %}Hola:
+
+Recibimos tu pago. Estos son los datos de tu compra:
+
+Libro: {{ orden.libro.titulo }}, de {{ orden.libro.autor }}
+Precio: ${{ orden.precio }} MXN
+Fecha de pago: {{ orden.fecha_pago|date:"d/m/Y H:i" }}
+Número de orden: {{ orden.id }}
+
+Puedes ver todas tus compras en la sección "Mis compras" de la Librería.
+
+Saludos,
+El equipo de la Librería{% endautoescape %}
