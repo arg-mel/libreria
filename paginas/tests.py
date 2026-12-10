@@ -1,4 +1,7 @@
-from django.test import SimpleTestCase
+from unittest.mock import patch
+
+from django.core import mail
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import resolve, reverse
 
 from .views import VistaAcercaDe, VistaInicio
@@ -65,3 +68,44 @@ class PruebasPaginaAcercaDe(SimpleTestCase):
         self.assertContains(self.respuesta, "js/base.js")
         self.assertContains(self.respuesta, "paginas/css/acerca_de.css")
         self.assertContains(self.respuesta, "img/logo.svg", count=2)
+
+
+@override_settings(ADMINS=[("Administración", "admin@ejemplo.mx")])
+class PruebasErrores(TestCase):
+    def test_pagina_404_propia(self):
+        respuesta = self.client.get("/no-existe/")
+        self.assertEqual(respuesta.status_code, 404)
+        self.assertTemplateUsed(respuesta, "404.html")
+        self.assertContains(respuesta, "No encontramos esa página", status_code=404)
+
+    def test_error_500_muestra_pagina_y_avisa(self):
+        self.client.raise_request_exception = False
+        with patch.object(
+            VistaInicio, "get_context_data", side_effect=RuntimeError("falla de prueba")
+        ):
+            respuesta = self.client.get(reverse("inicio"))
+        self.assertContains(respuesta, "Algo salió mal", status_code=500)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("falla de prueba", mail.outbox[0].body)
+        self.assertTrue(mail.outbox[0].subject.startswith("[Librería] "))
+
+
+class PruebasHTTPS(TestCase):
+    @override_settings(SECURE_SSL_REDIRECT=True)
+    def test_http_redirige_a_https(self):
+        respuesta = self.client.get(reverse("inicio"))
+        self.assertEqual(respuesta.status_code, 301)
+        self.assertTrue(respuesta["Location"].startswith("https://"))
+
+    @override_settings(SECURE_SSL_REDIRECT=True, SECURE_HSTS_SECONDS=3600)
+    def test_detras_de_nginx_con_https_responde_con_hsts(self):
+        respuesta = self.client.get(
+            reverse("inicio"), headers={"x-forwarded-proto": "https"}
+        )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta["Strict-Transport-Security"], "max-age=3600")
+
+    def test_encabezados_de_seguridad(self):
+        respuesta = self.client.get(reverse("inicio"))
+        self.assertEqual(respuesta["X-Frame-Options"], "DENY")
+        self.assertEqual(respuesta["X-Content-Type-Options"], "nosniff")

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core import mail
 from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
@@ -237,3 +238,38 @@ class PruebasRendimientoOrdenes(TestCase):
         with self.assertNumQueries(3):
             respuesta = self.client.get(reverse("mis_ordenes"))
         self.assertContains(respuesta, "Libro 2")
+
+
+class PruebasEliminarLibroVendido(TestCase):
+    """Reto 4.10, hueco 2: eliminar un libro con órdenes daba un error 500."""
+
+    @classmethod
+    def setUpTestData(cls):
+        Usuario = get_user_model()
+        cls.empleada = Usuario.objects.create_user(
+            username="empleada", email="empleada@ejemplo.mx", password="Clave-segura-2026"
+        )
+        cls.empleada.user_permissions.add(
+            Permission.objects.get(codename="delete_libro")
+        )
+        cls.lector = Usuario.objects.create_user(
+            username="lector", email="lector@ejemplo.mx", password="Clave-segura-2026"
+        )
+        cls.libro = Libro.objects.create(titulo="Aura", autor="Carlos Fuentes", precio="159.00")
+        Orden.objects.create(comprador=cls.lector, libro=cls.libro, precio="159.00")
+
+    def test_muestra_mensaje_en_lugar_de_error(self):
+        self.client.force_login(self.empleada)
+        respuesta = self.client.post(
+            reverse("eliminar_libro", args=[self.libro.pk]), follow=True
+        )
+        self.assertRedirects(respuesta, self.libro.get_absolute_url())
+        self.assertContains(respuesta, "No se puede eliminar un libro que ya tiene órdenes")
+        self.assertTrue(Libro.objects.filter(pk=self.libro.pk).exists())
+
+    def test_libro_sin_ordenes_si_se_elimina(self):
+        libro = Libro.objects.create(titulo="Balún Canán", autor="Rosario Castellanos", precio="199.00")
+        self.client.force_login(self.empleada)
+        respuesta = self.client.post(reverse("eliminar_libro", args=[libro.pk]))
+        self.assertRedirects(respuesta, reverse("lista_libros"))
+        self.assertFalse(Libro.objects.filter(pk=libro.pk).exists())

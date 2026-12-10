@@ -1,15 +1,16 @@
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 
 from django.contrib.auth.mixins import (
     LoginRequiredMixin,
     PermissionRequiredMixin,
     UserPassesTestMixin,
 )
+from django.contrib import messages
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.cache import cache
 from django.core.cache.utils import make_template_fragment_key
-from django.db.models import Avg, Count, Q
-from django.shortcuts import get_object_or_404
+from django.db.models import Avg, Count, ProtectedError, Q
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views.generic import (
     CreateView,
@@ -54,13 +55,23 @@ class VistaBusqueda(ListView):
     template_name = "libros/busqueda.html"
     paginate_by = 10
 
+    # El precio más alto que cabe en Libro.precio (max_digits=6, decimal_places=2)
+    PRECIO_TOPE = Decimal("9999.99")
+
     def precio_maximo(self):
-        """El precio máximo de ?max=, solo si es un número válido y no negativo."""
+        """El precio máximo de ?max=, solo si es un número válido y no negativo.
+
+        Se recorta al tope del campo y a dos decimales: valores como 1e999999
+        o 1e-999999 hacían fallar la consulta con un error 500.
+        """
         try:
             maximo = Decimal(self.request.GET.get("max", "").strip())
         except InvalidOperation:
             return None
-        return maximo if maximo.is_finite() and maximo >= 0 else None
+        if not maximo.is_finite() or maximo < 0:
+            return None
+        maximo = min(maximo, self.PRECIO_TOPE)
+        return maximo.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
 
     def get_queryset(self):
         self.consulta = self.request.GET.get("q", "").strip()
@@ -183,7 +194,15 @@ class VistaEliminarLibro(PermissionRequiredMixin, SuccessMessageMixin, DeleteVie
     success_message = "Se eliminó el libro."
 
     def form_valid(self, form):
-        respuesta = super().form_valid(form)
+        # Un libro con órdenes está protegido (on_delete=PROTECT): sin esto, error 500.
+        try:
+            respuesta = super().form_valid(form)
+        except ProtectedError:
+            messages.error(
+                self.request,
+                "No se puede eliminar un libro que ya tiene órdenes de compra.",
+            )
+            return redirect(self.object)
         borrar_cache_lista()
         return respuesta
 

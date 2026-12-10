@@ -1,4 +1,5 @@
 import io
+from decimal import Decimal
 import os
 import shutil
 import tempfile
@@ -618,3 +619,49 @@ class PruebasCacheDeLaLista(TestCase):
             {"calificacion": 5, "comentario": "Excelente."},
         )
         self.assertContains(self.client.get(reverse("lista_libros")), "★ 5.0")
+
+
+class PruebasRevisionDeVistas(TestCase):
+    """Reto 4.10: revisión de todas las vistas que muestran o cambian datos."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.lector = get_user_model().objects.create_user(
+            username="lector", email="lector@ejemplo.mx", password="Clave-segura-2026"
+        )
+        cls.libro = Libro.objects.create(
+            titulo="Pedro Páramo", autor="Juan Rulfo", precio="189.00"
+        )
+        cls.resena = Resena.objects.create(
+            libro=cls.libro, autor=cls.lector, calificacion=5, comentario="Muy bueno."
+        )
+
+    def test_vistas_que_cambian_datos_exigen_sesion(self):
+        urls = [
+            ("get", reverse("nuevo_libro")),
+            ("get", reverse("editar_libro", args=[self.libro.pk])),
+            ("get", reverse("eliminar_libro", args=[self.libro.pk])),
+            ("post", reverse("nueva_resena", args=[self.libro.pk])),
+            ("get", reverse("editar_resena", args=[self.resena.pk])),
+            ("get", reverse("eliminar_resena", args=[self.resena.pk])),
+            ("get", reverse("mis_ordenes")),
+            ("get", reverse("orden_exito")),
+            ("post", reverse("comprar_libro", args=[self.libro.pk])),
+        ]
+        for metodo, url in urls:
+            with self.subTest(url=url):
+                respuesta = getattr(self.client, metodo)(url)
+                self.assertEqual(respuesta.status_code, 302)
+                self.assertTrue(respuesta["Location"].startswith(reverse("account_login")))
+
+    # Hueco 1: ?max=1e999999 o ?max=1e-999999 provocaban un error 500
+    def test_precio_maximo_extremo_no_rompe_la_busqueda(self):
+        for valor, esperado in [
+            ("1e999999", Decimal("9999.99")),
+            ("1e-999999", Decimal("0.00")),
+            ("150.999", Decimal("150.99")),
+        ]:
+            with self.subTest(max=valor):
+                respuesta = self.client.get(reverse("busqueda"), {"q": "a", "max": valor})
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual(respuesta.context["maximo"], esperado)
