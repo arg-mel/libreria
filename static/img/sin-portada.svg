@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <rect width="400" height="600" fill="#e9e4dc"/>
+  <rect x="24" y="24" width="352" height="552" fill="none" stroke="#c9bfb1" stroke-width="4"/>
+  <g fill="#8b5a2b" transform="translate(110 210)">
+    <path d="M0 20 Q45 0 90 20 V150 Q45 130 0 150 Z" opacity=".85"/>
+    <path d="M90 20 Q135 0 180 20 V150 Q135 130 90 150 Z"/>
+  </g>
+  <text x="200" y="430" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
+        font-size="30" fill="#6b5d4f">Sin portada</text>
+</svg>
